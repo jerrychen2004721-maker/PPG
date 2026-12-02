@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>手機鏡頭心率監測器 (PPG)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #ef4444;
+      --accent-glow: rgba(239, 68, 68, 0.35);
+      --ok: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 40px;
+    }
+    .container {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      text-align: center;
+    }
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    header p {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+    }
+    /* BPM 顯示環 */
+    .gauge-wrap {
+      position: relative;
+      width: 200px;
+      height: 200px;
+      margin: 0 auto 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .gauge-svg {
+      position: absolute;
+      inset: 0;
+      transform: rotate(-90deg);
+    }
+    .gauge-bg {
+      fill: none;
+      stroke: #334155;
+      stroke-width: 10;
+    }
+    .gauge-progress {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 565.48;
+      stroke-dashoffset: 565.48;
+      transition: stroke-dashoffset 0.25s linear;
+    }
+    .bpm-box {
+      text-align: center;
+      z-index: 1;
+    }
+    .heart-icon {
+      font-size: 1.6rem;
+      color: var(--accent);
+      display: inline-block;
+      transition: transform 0.1s ease;
+    }
+    .heart-beat {
+      transform: scale(1.32);
+    }
+    .bpm-value {
+      font-size: 3.2rem;
+      font-weight: 800;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+    }
+    .bpm-unit {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    /* 狀態列與鏡頭預覽 */
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 10px 14px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+    }
+    .status-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .status-text strong {
+      color: var(--text);
+      display: block;
+    }
+    .finger-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+      background: #334155;
+      color: var(--muted);
+    }
+    .finger-badge.ready {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--ok);
+    }
+    .finger-badge.warn {
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--warn);
+    }
+    /* 波形畫布 */
+    canvas#waveCanvas {
+      width: 100%;
+      height: 110px;
+      background: #0b1120;
+      border-radius: 12px;
+      display: block;
+    }
+    /* 控制按鈕 */
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    button {
+      flex: 1;
+      padding: 13px 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+    .btn-secondary {
+      background: #334155;
+      color: var(--text);
+    }
+    .duration-select {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .dur-btn {
+      flex: 0 0 auto;
+      padding: 6px 14px;
+      font-size: 0.8rem;
+      background: #0f172a;
+      color: var(--muted);
+      border: 1px solid #334155;
+    }
+    .dur-btn.active {
+      border-color: var(--accent);
+      color: var(--text);
+      background: rgba(239, 68, 68, 0.15);
+    }
+    /* 歷史紀錄 */
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .clear-btn {
+      flex: 0 0 auto;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid #334155;
+    }
+    .history-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.55);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+    }
+    .history-bpm {
+      font-weight: 800;
+      color: var(--accent);
+      font-size: 1rem;
+    }
+    .note {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.45;
+    }
+    video, canvas#procCanvas { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>❤️ 光學心率監測器</h1>
+      <p>使用後置鏡頭與閃光燈進行 PPG 脈搏偵測</p>
+    </header>
+
+    <div class="card">
+      <div class="gauge-wrap">
+        <svg class="gauge-svg" width="200" height="200" viewBox="0 0 200 200">
+          <circle class="gauge-bg" cx="100" cy="100" r="90" />
+          <circle id="progressRing" class="gauge-progress" cx="100" cy="100" r="90" />
+        </svg>
+        <div class="bpm-box">
+          <div id="heartIcon" class="heart-icon">♥</div>
+          <div id="bpmValue" class="bpm-value">--</div>
+          <div class="bpm-unit">BPM</div>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div class="status-text">
+          <strong id="statusTitle">準備就緒</strong>
+          <span id="statusDesc">按下開始，並用食指輕蓋後置鏡頭與閃光燈</span>
+        </div>
+        <span id="fingerBadge" class="finger-badge">未偵測</span>
+      </div>
+
+      <canvas id="waveCanvas" width="400" height="110"></canvas>
+
+      <div class="duration-select">
+        <button class="dur-btn active" data-sec="15">15 秒快速</button>
+        <button class="dur-btn" data-sec="30">30 秒精準</button>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn" class="btn-primary">開始測量</button>
+        <button id="demoBtn" class="btn-secondary">模擬測試</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="history-header">
+        <span>測量紀錄</span>
+        <button id="clearHistoryBtn" class="clear-btn">清除</button>
+      </div>
+      <ul id="historyList" class="history-list">
+        <li class="note">尚無測量紀錄</li>
+      </ul>
+    </div>
+
+    <p class="note">
+      提示：請確保網頁透過 HTTPS（如 GitHub Pages）開啟。<br />
+      本工具僅供健康參考與技術展示，非醫療診斷設備。
+    </p>
+  </div>
+
+  <!-- 隱藏的視訊與影像分析畫布 -->
+  <video id="video" playsinline muted></video>
+  <canvas id="procCanvas" width="64" height="64"></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const procCanvas = document.getElementById("procCanvas");
+    const procCtx = procCanvas.getContext("2d", { willReadFrequently: true });
+    const waveCanvas = document.getElementById("waveCanvas");
+    const waveCtx = waveCanvas.getContext("2d");
+
+    const bpmValueEl = document.getElementById("bpmValue");
+    const heartIconEl = document.getElementById("heartIcon");
+    const statusTitleEl = document.getElementById("statusTitle");
+    const statusDescEl = document.getElementById("statusDesc");
+    const fingerBadgeEl = document.getElementById("fingerBadge");
+    const progressRing = document.getElementById("progressRing");
+    const startBtn = document.getElementById("startBtn");
+    const demoBtn = document.getElementById("demoBtn");
+    const historyListEl = document.getElementById("historyList");
+    const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+
+    const CIRCUMFERENCE = 2 * Math.PI * 90;
+    let measureDuration = 15; // 秒
+    let isRunning = false;
+    let isDemo = false;
+    let stream = null;
+    let animId = null;
+
+    // 訊號處理狀態
+    let rawBuffer = [];
+    let filteredBuffer = [];
+    let peakTimestamps = [];
+    let bpmHistory = [];
+    let validStartTime = null;
+    let lastPeakTime = 0;
+
+    // 選擇測量時長
+    document.querySelectorAll(".dur-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (isRunning) return;
+        document.querySelectorAll(".dur-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        measureDuration = Number(btn.dataset.sec);
+      });
+    });
+
+    startBtn.addEventListener("click", () => {
+      if (isRunning) {
+        stopMeasurement(false);
+      } else {
+        startCameraMeasurement();
+      }
+    });
+
+    demoBtn.addEventListener("click", () => {
+      if (isRunning) {
+        stopMeasurement(false);
+      } else {
+        startDemoMeasurement();
+      }
+    });
+
+    clearHistoryBtn.addEventListener("click", () => {
+      localStorage.removeItem("ppg_history");
+      renderHistory();
+    });
+
+    function resetState() {
+      rawBuffer = [];
+      filteredBuffer = [];
+      peakTimestamps = [];
+      bpmHistory = [];
+      validStartTime = null;
+      lastPeakTime = 0;
+      bpmValueEl.textContent = "--";
+      updateProgress(0);
+      clearWave();
+    }
+
+    async function startCameraMeasurement() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("此瀏覽器不支援相機存取，請使用手機 Chrome 或 Safari 並以 HTTPS 開啟。");
+        return;
+      }
+
+      try {
+        resetState();
+        isDemo = false;
+        statusTitleEl.textContent = "正在啟動鏡頭...";
+        statusDescEl.textContent = "請允許相機權限";
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 128 },
+            height: { ideal: 128 },
+            frameRate: { ideal: 30 }
+          },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+
+        // 嘗試開啟閃光燈 (Torch)
+        const track = stream.getVideoTracks()[0];
+        const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+        if (capabilities.torch) {
+          await track.applyConstraints({ advanced: [{ torch: true }] });
+        } else {
+          statusDescEl.textContent = "裝置無閃光燈，請在充足光線下將手指覆蓋鏡頭";
+        }
+
+        isRunning = true;
+        startBtn.textContent = "停止測量";
+        demoBtn.disabled = true;
+        loop();
+      } catch (err) {
+        console.error(err);
+        statusTitleEl.textContent = "無法開啟鏡頭";
+        statusDescEl.textContent = "請確認已授予相機權限且使用 HTTPS 連線";
+        stopMeasurement(false);
+      }
+    }
+
+    function startDemoMeasurement() {
+      resetState();
+      isDemo = true;
+      isRunning = true;
+      startBtn.disabled = true;
+      demoBtn.textContent = "停止模擬";
+      statusTitleEl.textContent = "模擬模式進行中";
+      statusDescEl.textContent = "正在模擬約 72 BPM 的光學脈搏訊號";
+      fingerBadgeEl.textContent = "訊號良好";
+      fingerBadgeEl.className = "finger-badge ready";
+      loop();
+    }
+
+    function stopMeasurement(completed, finalBpm = null) {
+      isRunning = false;
+      if (animId) cancelAnimationFrame(animId);
+
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+      }
+
+      startBtn.textContent = "開始測量";
+      startBtn.disabled = false;
+      demoBtn.textContent = "模擬測試";
+      demoBtn.disabled = false;
+      fingerBadgeEl.textContent = "未偵測";
+      fingerBadgeEl.className = "finger-badge";
+
+      if (completed && finalBpm) {
+        statusTitleEl.textContent = `測量完成：${finalBpm} BPM`;
+        statusDescEl.textContent = "結果已儲存至下方紀錄";
+        saveHistory(finalBpm);
+      } else {
+        statusTitleEl.textContent = "已停止測量";
+        statusDescEl.textContent = "按下開始重新測量";
+        updateProgress(0);
+      }
+    }
+
+    function loop() {
+      if (!isRunning) return;
+      const now = performance.now();
+
+      if (isDemo) {
+        // 模擬真實 PPG 雙峰脈搏波 (約 72 BPM = 1.2 Hz)
+        const t = now / 1000;
+        const f = 1.2;
+        const simSignal =
+          Math.sin(2 * Math.PI * f * t) +
+          0.35 * Math.sin(4 * Math.PI * f * t - 0.8) +
+          (Math.random() - 0.5) * 0.08;
+        processSample(simSignal, true, now);
+      } else {
+        if (video.readyState >= video.HAVE_CURRENT_DATA) {
+          procCtx.drawImage(video, 0, 0, 64, 64);
+          const frame = procCtx.getImageData(0, 0, 64, 64).data;
+
+          let rSum = 0;
+          let gSum = 0;
+          let bSum = 0;
+          const totalPixels = 64 * 64;
+
+          for (let i = 0; i < frame.length; i += 4) {
+            rSum += frame[i];
+            gSum += frame[i + 1];
+            bSum += frame[i + 2];
+          }
+
+          const rAvg = rSum / totalPixels;
+          const gAvg = gSum / totalPixels;
+          const bAvg = bSum / totalPixels;
+
+          // 手指覆蓋閃光燈時，紅光通道會明顯高於綠、藍通道
+          const isFingerCovered = rAvg > 140 && rAvg > gAvg * 1.8 && rAvg > bAvg * 1.8;
+
+          if (isFingerCovered) {
+            fingerBadgeEl.textContent = "訊號良好";
+            fingerBadgeEl.className = "finger-badge ready";
+            statusTitleEl.textContent = "正在偵測脈搏...";
+            statusDescEl.textContent = "請保持手指靜止，勿用力按壓";
+            // 血液吸收光線越多，反射紅光越低，取負值讓心縮期波峰朝上
+            processSample(-rAvg, true, now);
+          } else {
+            fingerBadgeEl.textContent = "請蓋住鏡頭";
+            fingerBadgeEl.className = "finger-badge warn";
+            statusTitleEl.textContent = "未偵測到手指";
+            statusDescEl.textContent = "請將食指完全貼合後置鏡頭與閃光燈";
+            validStartTime = null;
+            updateProgress(0);
+          }
+        }
+      }
+
+      animId = requestAnimationFrame(loop);
+    }
+
+    function processSample(val, isValid, now) {
+      if (!isValid) return;
+
+      if (!validStartTime) validStartTime = now;
+      const elapsedSec = (now - validStartTime) / 1000;
+      updateProgress(Math.min(elapsedSec / measureDuration, 1));
+
+      rawBuffer.push(val);
+      if (rawBuffer.length > 240) rawBuffer.shift();
+
+      // 1. 去基線漂移（減去近 30 幀移動平均，相當於高通濾波）
+      const win = Math.min(rawBuffer.length, 30);
+      let mean = 0;
+      for (let i = rawBuffer.length - win; i < rawBuffer.length; i++) {
+        mean += rawBuffer[i];
+      }
+      mean /= win;
+      const detrended = val - mean;
+
+      // 2. 簡單低通平滑（4 幀平均消除高頻雜訊）
+      const prev1 = filteredBuffer[filteredBuffer.length - 1] ?? detrended;
+      const prev2 = filteredBuffer[filteredBuffer.length - 2] ?? detrended;
+      const prev3 = filteredBuffer[filteredBuffer.length - 3] ?? detrended;
+      const smoothed = (detrended + prev1 + prev2 + prev3) / 4;
+
+      filteredBuffer.push(smoothed);
+      if (filteredBuffer.length > 180) filteredBuffer.shift();
+
+      drawWave();
+      detectPeak(now);
+
+      if (elapsedSec >= measureDuration) {
+        const finalBpm = bpmHistory.length
+          ? Math.round(bpmHistory.reduce((a, b) => a + b, 0) / bpmHistory.length)
+          : Number(bpmValueEl.textContent) || null;
+        stopMeasurement(true, finalBpm);
+      }
+    }
+
+    function detectPeak(now) {
+      const len = filteredBuffer.length;
+      if (len < 15) return;
+
+      // 計算近期標準差作為動態閾值
+      const recent = filteredBuffer.slice(-60);
+      const std = Math.sqrt(recent.reduce((s, v) => s + v * v, 0) / recent.length);
+      if (std < 0.05) return;
+
+      const curr = filteredBuffer[len - 2];
+      const prev = filteredBuffer[len - 3];
+      const next = filteredBuffer[len - 1];
+
+      // 局部最大值且超過 0.6 倍標準差，且距離上次心跳至少 330ms（上限 ~180 BPM）
+      if (curr > prev && curr > next && curr > std * 0.6 && now - lastPeakTime > 330) {
+        lastPeakTime = now;
+        triggerHeartBeatAnim();
+
+        peakTimestamps.push(now);
+        if (peakTimestamps.length > 10) peakTimestamps.shift();
+
+        if (peakTimestamps.length >= 3) {
+          const intervals = [];
+          for (let i = 1; i < peakTimestamps.length; i++) {
+            const dt = peakTimestamps[i] - peakTimestamps[i - 1];
+            // 合理心率區間：40 ~ 190 BPM (315ms ~ 1500ms)
+            if (dt >= 315 && dt <= 1500) {
+              intervals.push(dt);
+            }
+          }
+          if (intervals.length >= 2) {
+            const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+            const instantBpm = Math.round(60000 / avgInterval);
+            bpmHistory.push(instantBpm);
+            if (bpmHistory.length > 20) bpmHistory.shift();
+
+            const smoothBpm = Math.round(
+              bpmHistory.reduce((a, b) => a + b, 0) / bpmHistory.length
+            );
+            bpmValueEl.textContent = smoothBpm;
+          }
+        }
+      }
+    }
+
+    function triggerHeartBeatAnim() {
+      heartIconEl.classList.add("heart-beat");
+      setTimeout(() => heartIconEl.classList.remove("heart-beat"), 140);
+    }
+
+    function updateProgress(ratio) {
+      const offset = CIRCUMFERENCE * (1 - ratio);
+      progressRing.style.strokeDashoffset = offset;
+    }
+
+    function clearWave() {
+      waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+    }
+
+    function drawWave() {
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      waveCtx.clearRect(0, 0, w, h);
+
+      if (filteredBuffer.length < 2) return;
+
+      const maxAbs = Math.max(...filteredBuffer.map((v) => Math.abs(v)), 0.5);
+      waveCtx.beginPath();
+      waveCtx.strokeStyle = "#ef4444";
+      waveCtx.lineWidth = 2.5;
+      waveCtx.lineJoin = "round";
+
+      const step = w / 179;
+      filteredBuffer.forEach((val, idx) => {
+        const x = idx * step;
+        const y = h / 2 - (val / maxAbs) * (h * 0.4);
+        if (idx === 0) waveCtx.moveTo(x, y);
+        else waveCtx.lineTo(x, y);
+      });
+      waveCtx.stroke();
+    }
+
+    function saveHistory(bpm) {
+      const list = JSON.parse(localStorage.getItem("ppg_history") || "[]");
+      const now = new Date();
+      const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      list.unshift({ bpm, time: timeStr, duration: measureDuration });
+      localStorage.setItem("ppg_history", JSON.stringify(list.slice(0, 15)));
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const list = JSON.parse(localStorage.getItem("ppg_history") || "[]");
+      if (!list.length) {
+        historyListEl.innerHTML = `<li class="note">尚無測量紀錄</li>`;
+        return;
+      }
+      historyListEl.innerHTML = list
+        .map(
+          (item) => `
+          <li class="history-item">
+            <span>${item.time} (${item.duration}秒)</span>
+            <span class="history-bpm">${item.bpm} BPM</span>
+          </li>`
+        )
+        .join("");
+    }
+
+    renderHistory();
+  </script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>開合跳心率循環監測器 (PPG + rPPG)</title>
+  <title>心率循環分析器</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -149,7 +149,7 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* ② 45秒開合跳運動介入專屬面板 */
+    /* ② 45秒開合跳運動介入計時器 */
     .exercise-panel {
       display: none;
       flex-direction: column;
@@ -490,12 +490,12 @@
 <body>
   <div class="container">
     <header>
-      <h1>🏃 開合跳心率循環分析器</h1>
+      <h1>心率循環分析器</h1>
       <p>① 運動前 → ② 45秒開合跳 → ③ 運動後 → ④ 休息1分鐘</p>
     </header>
 
     <div class="mode-tabs" role="tablist">
-      <button class="mode-tab active" data-mode="finger" role="tab" aria-selected="true">👆 手指貼合 (推薦)</button>
+      <button class="mode-tab active" data-mode="finger" role="tab" aria-selected="true">👆 手指貼合</button>
       <button class="mode-tab" data-mode="face" role="tab" aria-selected="false">😊 臉部偵測 (rPPG)</button>
     </div>
 
@@ -556,7 +556,7 @@
         <button id="restTimerBtn" class="btn-rest">開始 60 秒計時</button>
       </div>
 
-      <!-- 心率測量儀表區（在 ② 開合跳階段時自動隱藏，專注運動） -->
+      <!-- 心率測量儀表區 -->
       <div id="measureSection">
         <div id="facePreviewWrap" class="face-preview-wrap">
           <canvas id="faceOverlayCanvas" width="320" height="240"></canvas>
@@ -714,7 +714,7 @@
     let userAge = null;
     let isAgeConfirmed = false;
     let currentMode = "finger";
-    let currentStage = "pre"; // "pre" | "exercise" | "post" | "recovery"
+    let currentStage = "pre";
     let measureDuration = 15;
     let isRunning = false;
     let isDemo = false;
@@ -734,7 +734,6 @@
       recovery: "④ 休息 1 分鐘後"
     };
 
-    // ==================== Web Audio 提示音（倒數與完成提醒） ====================
     function playBeep(freq = 880, durationMs = 150) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -753,7 +752,6 @@
       } catch (e) {}
     }
 
-    // ==================== 年齡確認邏輯 ====================
     const cachedAge = localStorage.getItem("ppg_cycle_age");
     if (cachedAge) ageInput.value = cachedAge;
 
@@ -788,7 +786,6 @@
       }
     });
 
-    // 點擊上方步驟膠囊手動切換階段
     document.querySelectorAll(".step-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
         if (!isAgeConfirmed || isRunning || exInterval) return;
@@ -834,7 +831,6 @@
       }
     }
 
-    // ==================== ② 45 秒開合跳計時器邏輯 ====================
     exStartBtn.addEventListener("click", () => {
       if (exInterval) {
         stopExerciseTimer();
@@ -852,17 +848,15 @@
         secLeft--;
         exTimerDisplay.textContent = String(secLeft);
 
-        // 最後 3 秒倒數提示音
         if (secLeft <= 3 && secLeft > 0) {
           playBeep(780, 120);
         }
 
         if (secLeft <= 0) {
           stopExerciseTimer();
-          playBeep(1046, 450); // 高音長響代表結束
+          playBeep(1046, 450);
           cycleData.exerciseDone = true;
           updateCyclePills();
-          // 自動切至 ③ 運動後測量
           setStage("post");
           statusTitleEl.textContent = "⏰ 開合跳結束！請立即測「③ 運動後」";
           statusDescEl.textContent = "快按下「開始測量」並輕貼鏡頭！";
@@ -884,7 +878,6 @@
       }
     }
 
-    // ==================== ④ 60 秒休息倒數計時器 ====================
     restTimerBtn.addEventListener("click", () => {
       if (restInterval) {
         stopRestTimer();
@@ -926,7 +919,6 @@
       return { label: "Zone 5 · 極限衝刺", color: "#ef4444", pct };
     }
 
-    // ==================== 鏡頭與自相關演算法核心 ====================
     let nativeFaceDetector = null;
     if ("FaceDetector" in window) {
       try {
@@ -1163,14 +1155,12 @@
         cycleData[currentStage] = finalBpm;
         updateCyclePills();
 
-        // 檢查三項心率是否皆已完成
         if (cycleData.pre && cycleData.post && cycleData.recovery) {
           restTimerBar.classList.remove("visible");
           statusTitleEl.textContent = `🎉 四階段循環已完成！`;
           statusDescEl.textContent = "請檢視下方開合跳心率循環分析報告";
           renderCycleAnalysis();
         } else {
-          // 依序自動推進階段：運動前 -> 45秒開合跳 -> 運動後 -> 休息1分
           if (!cycleData.pre) {
             setStage("pre");
           } else if (!cycleData.exerciseDone && !cycleData.post) {
@@ -1213,7 +1203,6 @@
       }
     }
 
-    // ==================== 四階段綜合生理分析報告 ====================
     function renderCycleAnalysis() {
       const pre = cycleData.pre;
       const post = cycleData.post;
@@ -1229,7 +1218,6 @@
       anaPctVal.textContent = `${maxPct}% HRmax`;
       anaDropVal.textContent = drop >= 0 ? `-${drop} BPM` : `+${Math.abs(drop)} BPM`;
 
-      // 1. 運動前靜息心率
       let preTitle = "";
       let preDesc = "";
       if (pre < 60) {
@@ -1246,7 +1234,6 @@
         preDesc = "靜息狀態接近 100 BPM，顯示身體可能處於疲勞或壓力狀態，運動後請多留意恢復狀況。";
       }
 
-      // 2. 45秒開合跳後峰值心率
       const zone = getHeartRateZone(post);
       let postTitle = `2. 45秒開合跳後 (${post} BPM，達 ${maxPct}% 最大心率)：${zone.label}`;
       let postDesc = "";
@@ -1260,7 +1247,6 @@
         postDesc = `心率飆升 ${rise} 下，已進入高強度無氧區間，短時間內充分動員了心肺與下肢爆發力。`;
       }
 
-      // 3. 休息 1 分鐘心率恢復 (HRR)
       let recTitle = "";
       let recDesc = "";
       if (drop >= 28) {
@@ -1355,7 +1341,6 @@
         .join("");
     }
 
-    // ==================== 訊號擷取與自相關核心 ====================
     function loop() {
       if (!isRunning) return;
       const now = performance.now();
